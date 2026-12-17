@@ -1,0 +1,16 @@
+video,label,description
+videos/in_01.mp4,IN,clearly inside
+videos/in_02.mp4,IN,"inside, left side"
+videos/in_03.mp4,IN,"inside, fast fall"
+videos/in_04.mp4,IN,ball on the line
+videos/in_05.mp4,IN,"on the line, right side"
+videos/out_01.mp4,OUT,clearly outside
+videos/out_02.mp4,OUT,"outside, left side"
+videos/out_03.mp4,OUT,"outside, fast fall"
+videos/out_04.mp4,OUT,just outside
+videos/out_05.mp4,OUT,"outside, noisy camera"
+videos/unc_01.mp4,UNCERTAIN,"on line, in player shadow"
+videos/unc_02.mp4,UNCERTAIN,"just inside, in shadow"
+videos/unc_03.mp4,UNCERTAIN,"just outside, in shadow"
+videos/unc_04.mp4,UNCERTAIN,"on line, large shadow"
+videos/unc_05.mp4,UNCERTAIN,"on line, fast fall, shadow"

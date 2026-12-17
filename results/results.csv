@@ -1,0 +1,16 @@
+video,description,label,predicted,contact_frame,shadow,correct
+in_01,clearly inside,IN,IN,100,0.0,True
+in_02,"inside, left side",IN,IN,100,0.0,True
+in_03,"inside, fast fall",IN,IN,60,0.0,True
+in_04,ball on the line,IN,IN,100,0.0,True
+in_05,"on the line, right side",IN,IN,100,0.0,True
+out_01,clearly outside,OUT,OUT,100,0.0,True
+out_02,"outside, left side",OUT,OUT,100,0.0,True
+out_03,"outside, fast fall",OUT,OUT,60,0.0,True
+out_04,just outside,OUT,OUT,100,0.0,True
+out_05,"outside, noisy camera",OUT,OUT,100,0.0,True
+unc_01,"on line, in player shadow",UNCERTAIN,UNCERTAIN,100,64.0,True
+unc_02,"just inside, in shadow",UNCERTAIN,UNCERTAIN,100,54.6,True
+unc_03,"just outside, in shadow",UNCERTAIN,UNCERTAIN,100,66.2,True
+unc_04,"on line, large shadow",UNCERTAIN,UNCERTAIN,100,82.5,True
+unc_05,"on line, fast fall, shadow",UNCERTAIN,UNCERTAIN,60,80.0,True
