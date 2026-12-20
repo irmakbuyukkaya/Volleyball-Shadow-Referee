@@ -1,6 +1,8 @@
 """
 ui.py  --  Volleyball Shadow Referee: user interface (OpenCV only).
 
+CENG 376 term project  --  Nilsu Aygül & Irmak Büyükkaya
+
 The image processing itself comes from decision.py (through processing.py).
 
 Run:

@@ -1,6 +1,8 @@
 """
 processing.py  --  connects the UI (ui.py) to the team's algorithm in decision.py.
 
+CENG 376 term project  --  Nilsu Aygül & Irmak Büyükkaya
+
 decision.py is a script (it opens a video as soon as it runs), so it cannot be
 imported directly. Instead, this file reads decision.py, takes only its
 settings (BALL_LOWER, SHADOW_THRESHOLD, ...) and its functions (detect_ball,
