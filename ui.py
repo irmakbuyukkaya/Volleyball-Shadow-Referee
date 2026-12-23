@@ -1,25 +1,4 @@
-"""
-ui.py  --  Volleyball Shadow Referee: user interface (OpenCV only).
-
-CENG 376 term project  --  Nilsu Aygül & Irmak Büyükkaya
-
-The image processing itself comes from decision.py (through processing.py).
-
-Run:
-    python ui.py                          (opens videos/volleyball_in.mp4)
-    python ui.py videos/unc_01.mp4
-
-Controls
-    SPACE        play / pause
-    A / D        previous / next frame
-    J / L        jump to the floor-contact frame (back / forward)
-    N / P        next / previous video in the same folder
-    1 2 3 4      toggle overlays: court lines, ball, trail, landing marker
-    + / -        playback speed
-    S            save screenshot (screenshots/ folder)
-    Q / ESC      quit
-    Mouse        click the timeline to seek, click the toggles on the right
-"""
+# CENG 376 term project -- Nilsu Aygül & Irmak Büyükkaya
 
 import csv
 import os
@@ -31,22 +10,20 @@ import numpy as np
 
 import processing
 
-# ---------------------------------------------------------------- layout --
 WIN = "Volleyball Shadow Referee"
 W, H = 1280, 720
-VID_X, VID_Y, VID_W, VID_H = 16, 72, 900, 410          # video area
-TL_X, TL_Y, TL_W, TL_H = 16, 498, 900, 46              # timeline
-TH_Y, TH_H = 560, 144                                   # thumbnails row
-SB_X, SB_W = 932, 332                                   # sidebar
+VID_X, VID_Y, VID_W, VID_H = 16, 72, 900, 410
+TL_X, TL_Y, TL_W, TL_H = 16, 498, 900, 46
+TH_Y, TH_H = 560, 144
+SB_X, SB_W = 932, 332
 
-# ---------------------------------------------------------------- colors (BGR)
 BG = (22, 18, 16)
 PANEL = (38, 32, 28)
 PANEL_2 = (52, 45, 40)
 BORDER = (70, 62, 56)
 TEXT = (235, 232, 228)
 MUTED = (150, 142, 135)
-ACCENT = (40, 170, 255)        # amber/orange (ball colour family)
+ACCENT = (40, 170, 255)
 CYAN = (230, 200, 60)
 GREEN = (110, 200, 70)
 RED = (70, 70, 230)
@@ -59,18 +36,13 @@ FONT = cv2.FONT_HERSHEY_DUPLEX
 FONT_S = cv2.FONT_HERSHEY_SIMPLEX
 AA = cv2.LINE_AA
 
-
-# ---------------------------------------------------------------- drawing helpers
 def text(img, s, x, y, scale=0.5, color=TEXT, thick=1, font=FONT_S):
     cv2.putText(img, s, (int(x), int(y)), font, scale, color, thick, AA)
-
 
 def text_w(s, scale=0.5, thick=1, font=FONT_S):
     return cv2.getTextSize(s, font, scale, thick)[0][0]
 
-
 def rrect(img, x, y, w, h, color, r=8, fill=True, thick=1):
-    """Rounded rectangle."""
     x, y, w, h = int(x), int(y), int(w), int(h)
     r = max(1, min(r, w // 2, h // 2))
     t = -1 if fill else thick
@@ -86,27 +58,20 @@ def rrect(img, x, y, w, h, color, r=8, fill=True, thick=1):
                       (x + w - r, y + h - r, 0), (x + r, y + h - r, 90)):
         cv2.ellipse(img, (cx, cy), (r, r), a, 0, 90, color, t, AA)
 
-
 def fit(img, w, h):
-    """Resize keeping aspect ratio; return (resized, offset_x, offset_y, scale)."""
     ih, iw = img.shape[:2]
     s = min(w / iw, h / ih)
     nw, nh = int(iw * s), int(ih * s)
     out = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA)
     return out, (w - nw) // 2, (h - nh) // 2, s
 
-
 def fmt_time(sec):
     m, s = divmod(max(sec, 0), 60)
     return f"{int(m):02d}:{s:05.2f}"
 
-
-# ---------------------------------------------------------------- app
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-
 def load_labels():
-    """labels.csv -> {video file name: expected label}"""
     labels = {}
     p = os.path.join(HERE, "labels.csv")
     if os.path.exists(p):
@@ -115,16 +80,15 @@ def load_labels():
                 labels[os.path.basename(row.get("video", ""))] = row.get("label", "").strip().upper()
     return labels
 
-
 class App:
     def __init__(self, path):
         self.speed = 1.0
         self.running = True
         self.toast = ("", 0.0)
         self.show = {"lines": True, "ball": True, "trail": True, "landing": True}
-        self.buttons = []          # (x, y, w, h, key) filled while drawing
+        self.buttons = []
         self.labels = load_labels()
-        self.pending = None        # video switch requested by a mouse click
+        self.pending = None
         self.cap = None
         self.open(path)
 
@@ -146,7 +110,7 @@ class App:
         self.idx = 0
         self.frame = None
         self.playing = False
-        self.static = None         # cached background layer
+        self.static = None
         self.results = []
         self.events = []
         self.expected = self.labels.get(os.path.basename(path))
@@ -200,7 +164,6 @@ class App:
         if self.open(vids[(i + step) % len(vids)]):
             self.analyze()
 
-    # ----------------------------------------------------------- analysis pass
     def analyze(self):
         self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
         processing.reset()
@@ -242,7 +205,6 @@ class App:
         text(img, s, W // 2 - text_w(s, 0.45) // 2, 555, 0.45, MUTED)
         cv2.imshow(WIN, img)
 
-    # ----------------------------------------------------------- video access
     def seek(self, i):
         i = int(np.clip(i, 0, self.n - 1))
         self.cap.set(cv2.CAP_PROP_POS_FRAMES, i)
@@ -258,9 +220,7 @@ class App:
         self.idx += 1
         self.frame = fr
 
-    # ----------------------------------------------------------- state helpers
     def current_decision(self):
-        """Last event at or before the current frame."""
         past = [e for e in self.events if e["frame"] <= self.idx]
         return past[-1] if past else None
 
@@ -271,17 +231,15 @@ class App:
         return None
 
     def toggle_play(self):
-        if self.idx >= self.n - 1:          # at the end: start again
+        if self.idx >= self.n - 1:
             self.seek(0)
         self.playing = not self.playing
 
     def flash(self, msg):
         self.toast = (msg, time.time())
 
-    # ----------------------------------------------------------- render
     def build_static(self):
         img = np.full((H, W, 3), BG, np.uint8)
-        # header
         cv2.rectangle(img, (0, 0), (W, 56), PANEL, -1)
         cv2.line(img, (0, 56), (W, 56), BORDER, 1)
         cv2.circle(img, (34, 28), 11, ACCENT, -1, AA)
@@ -291,7 +249,6 @@ class App:
         name = os.path.basename(self.path)
         meta = f"{name}   {self.vw}x{self.vh}   {self.fps:.0f} fps   {self.n} frames"
         text(img, meta, W - 16 - text_w(meta, 0.42), 34, 0.42, MUTED)
-        # panels
         rrect(img, VID_X - 2, VID_Y - 2, VID_W + 4, VID_H + 4, PANEL, 10)
         rrect(img, TL_X, TL_Y, TL_W, TL_H, PANEL, 8)
         rrect(img, SB_X, VID_Y - 2, SB_W, H - VID_Y - 14, PANEL, 10)
@@ -318,7 +275,7 @@ class App:
 
     def draw_video(self, img, res):
         fr = self.frame.copy()
-        sc = max(fr.shape[1] / 900, 1.0)       # keep overlay thickness readable
+        sc = max(fr.shape[1] / 900, 1.0)
         lw = max(1, int(2 * sc))
 
         if self.show["lines"]:
@@ -352,7 +309,6 @@ class App:
             pulse = 6 + int(4 * abs(np.sin(time.time() * 6)))
             cv2.circle(fr, (b[0], b[1]), b[2] + 10 + pulse, col, lw, AA)
 
-        # after contact: the line used for the decision + the contact point
         dec = self.current_decision()
         if dec and self.show["landing"]:
             col = DECISION_COLORS.get(dec["decision"], GREY)
@@ -368,7 +324,6 @@ class App:
         img[VID_Y:VID_Y + VID_H, VID_X:VID_X + VID_W] = (8, 8, 8)
         img[VID_Y + oy:VID_Y + oy + oh, VID_X + ox:VID_X + ox + ow] = out
 
-        # badges on the video
         if ev and ev["frame"] == self.idx:
             tag = "FLOOR CONTACT FRAME"
         elif ev:
@@ -380,7 +335,6 @@ class App:
             tw = text_w(tag, 0.45) + 22
             rrect(img, VID_X + 12, VID_Y + VID_H - 40, tw, 28, col, 6)
             text(img, tag, VID_X + 23, VID_Y + VID_H - 21, 0.45, (20, 20, 20))
-        # play / pause button (clickable)
         label = "PAUSE" if self.playing else "PLAY"
         s = f"{label}   {self.speed:g}x"
         bw, bh = text_w(s, 0.5) + 48, 34
@@ -396,7 +350,6 @@ class App:
             cv2.fillPoly(img, [pts], ic, AA)
         text(img, s, bx + 34, by + 23, 0.5, ic)
         self.buttons.append((bx, by, bw, bh, "playpause"))
-        # clicking anywhere on the video also plays / pauses
         self.buttons.append((VID_X, VID_Y, VID_W, VID_H, "playpause"))
 
     def draw_timeline(self, img):
@@ -415,21 +368,17 @@ class App:
         text(img, "floor contact", lx + 140, TL_Y + 15, 0.38, MUTED)
 
         rrect(img, x0, y - 3, span, 6, PANEL_2, 3)
-        # ball-detected coverage
         for i, r in enumerate(self.results):
             if r["ball"]:
                 px = x0 + int(span * i / n)
                 cv2.line(img, (px, y - 3), (px, y + 2), (70, 140, 50), 1)
-        # progress
         px = x0 + int(span * self.idx / n)
         rrect(img, x0, y - 3, max(6, px - x0), 6, ACCENT, 3)
-        # events
         for e in self.events:
             ex = x0 + int(span * e["frame"] / n)
             col = DECISION_COLORS.get(e["decision"], GREY)
             cv2.circle(img, (ex, y), 6, col, -1, AA)
             cv2.circle(img, (ex, y), 6, BG, 1, AA)
-        # playhead
         cv2.circle(img, (px, y), 8, TEXT, -1, AA)
         cv2.circle(img, (px, y), 3, ACCENT, -1, AA)
         self.buttons.append((x0 - 8, TL_Y, span + 16, TL_H, "timeline"))
@@ -486,7 +435,6 @@ class App:
         y = VID_Y + 28
         w = SB_W - 36
 
-        # --- decision card
         text(img, "DECISION", x, y, 0.42, MUTED)
         ev = self.current_decision()
         dec = ev["decision"] if ev else None
@@ -506,7 +454,6 @@ class App:
         text(img, sub, x + w // 2 - text_w(sub, 0.38) // 2, y + 92, 0.38, (30, 30, 30))
         y += 128
 
-        # --- frame info
         text(img, "FRAME INFO", x, y, 0.42, MUTED)
         y += 8
         b = res["ball"]
@@ -531,7 +478,6 @@ class App:
             text(img, v, x + w - text_w(v, 0.45), y, 0.45, c)
         y += 26
 
-        # --- pipeline
         text(img, "PIPELINE", x, y, 0.42, MUTED)
         y += 12
         steps = [("01", "VIDEO", self.frame is not None),
@@ -548,7 +494,6 @@ class App:
             text(img, name, sx + sw // 2 - text_w(name, 0.36) // 2, y + 36, 0.36, TEXT)
         y += 66
 
-        # --- video picker (clickable)
         text(img, "VIDEOS", x, y, 0.42, MUTED)
         cur_cat = self.category(self.path)
         y += 10
@@ -579,7 +524,6 @@ class App:
         text(img, name, x + w // 2 - text_w(name, 0.42) // 2, y + 18, 0.42, TEXT)
         y += 44
 
-        # --- overlay toggles (clickable)
         text(img, "OVERLAYS", x, y, 0.42, MUTED)
         y += 10
         toggles = [("1", "lines", "Court lines", CYAN), ("2", "ball", "Ball", GREEN),
@@ -597,13 +541,11 @@ class App:
             self.buttons.append((bx, by, bw, 30, name))
         y += 2 * 36 + 16
 
-        # --- keys (compact)
         text(img, "KEYS", x, y, 0.42, MUTED)
         for i, line in enumerate(["SPACE play   A/D frame   J/L contact",
                                   "N/P video   +/- speed   S screenshot   Q quit"]):
             text(img, line, x, y + 20 + i * 18, 0.37, MUTED)
 
-    # ----------------------------------------------------------- input
     def on_mouse(self, event, mx, my, flags, _):
         dragging = event == cv2.EVENT_MOUSEMOVE and flags & cv2.EVENT_FLAG_LBUTTON
         if event != cv2.EVENT_LBUTTONDOWN and not dragging:
@@ -669,7 +611,6 @@ class App:
         elif k == ord("p"):
             self.switch_video(-1)
 
-    # ----------------------------------------------------------- main loop
     def run(self):
         cv2.namedWindow(WIN, cv2.WINDOW_AUTOSIZE)
         self.analyze()
@@ -694,7 +635,6 @@ class App:
                 break
         self.cap.release()
         cv2.destroyAllWindows()
-
 
 if __name__ == "__main__":
     video = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "videos", "volleyball_in.mp4")
