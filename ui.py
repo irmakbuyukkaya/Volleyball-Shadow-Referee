@@ -1,5 +1,18 @@
 # CENG 376 term project -- Nilsu Aygül & Irmak Büyükkaya
 
+"""User interface of the Volleyball Shadow Referee (built with OpenCV only).
+
+Shows the video with the detected ball, trajectory and court lines, the
+IN / OUT / UNCERTAIN decision, the ball and shadow masks, a ball height chart
+and the expected result from labels.csv.
+
+Usage:
+    python ui.py videos/unc_01.mp4
+
+Keys: SPACE play/pause, A/D frame, J/L contact, N/P video, +/- speed,
+1-4 overlays, S screenshot, Q quit.
+"""
+
 import csv
 import os
 import sys
@@ -10,6 +23,7 @@ import numpy as np
 
 import processing
 
+# Window size and the pixel positions of the video, timeline, thumbnails and sidebar
 WIN = "Volleyball Shadow Referee"
 W, H = 1280, 720
 VID_X, VID_Y, VID_W, VID_H = 16, 72, 900, 410
@@ -17,6 +31,7 @@ TL_X, TL_Y, TL_W, TL_H = 16, 498, 900, 46
 TH_Y, TH_H = 560, 144
 SB_X, SB_W = 932, 332
 
+# Colors (OpenCV uses BGR order)
 BG = (22, 18, 16)
 PANEL = (38, 32, 28)
 PANEL_2 = (52, 45, 40)
@@ -37,12 +52,15 @@ FONT_S = cv2.FONT_HERSHEY_SIMPLEX
 AA = cv2.LINE_AA
 
 def text(img, s, x, y, scale=0.5, color=TEXT, thick=1, font=FONT_S):
+    """Draw anti-aliased text."""
     cv2.putText(img, s, (int(x), int(y)), font, scale, color, thick, AA)
 
 def text_w(s, scale=0.5, thick=1, font=FONT_S):
+    """Width of a text in pixels (used for centering and right alignment)."""
     return cv2.getTextSize(s, font, scale, thick)[0][0]
 
 def rrect(img, x, y, w, h, color, r=8, fill=True, thick=1):
+    """Draw a rectangle with rounded corners, filled or as an outline."""
     x, y, w, h = int(x), int(y), int(w), int(h)
     r = max(1, min(r, w // 2, h // 2))
     t = -1 if fill else thick
@@ -59,6 +77,10 @@ def rrect(img, x, y, w, h, color, r=8, fill=True, thick=1):
         cv2.ellipse(img, (cx, cy), (r, r), a, 0, 90, color, t, AA)
 
 def fit(img, w, h):
+    """Resize img to fit inside w x h without changing its aspect ratio.
+
+    Returns (resized, x_offset, y_offset, scale).
+    """
     ih, iw = img.shape[:2]
     s = min(w / iw, h / ih)
     nw, nh = int(iw * s), int(ih * s)
@@ -66,12 +88,14 @@ def fit(img, w, h):
     return out, (w - nw) // 2, (h - nh) // 2, s
 
 def fmt_time(sec):
+    """Format seconds as mm:ss.ss."""
     m, s = divmod(max(sec, 0), 60)
     return f"{int(m):02d}:{s:05.2f}"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def load_labels():
+    """Read labels.csv as {video file name: correct label}."""
     labels = {}
     p = os.path.join(HERE, "labels.csv")
     if os.path.exists(p):
@@ -81,6 +105,8 @@ def load_labels():
     return labels
 
 class App:
+    """The whole interface: video player, timeline, panels and controls."""
+
     def __init__(self, path):
         self.speed = 1.0
         self.running = True
@@ -93,6 +119,7 @@ class App:
         self.open(path)
 
     def open(self, path):
+        """Open a video file and reset everything shown for the previous video."""
         cap = cv2.VideoCapture(path)
         if not cap.isOpened():
             if self.cap is None:
@@ -117,12 +144,14 @@ class App:
         return True
 
     def videos_in_folder(self):
+        """All video files in the same folder as the current video."""
         folder = os.path.dirname(os.path.abspath(self.path))
         return sorted(os.path.join(folder, f) for f in os.listdir(folder)
                       if f.lower().endswith((".mp4", ".mov", ".avi", ".mkv")))
 
     @staticmethod
     def category(path):
+        """Guess IN / OUT / UNCERTAIN from the file name (in_01, out_01, unc_01, ...)."""
         n = os.path.basename(path).lower()
         if n.startswith("in_") or "_in." in n:
             return "IN"
@@ -133,9 +162,11 @@ class App:
         return None
 
     def videos_of(self, cat):
+        """Videos in the folder that belong to one category."""
         return [v for v in self.videos_in_folder() if self.category(v) == cat]
 
     def pick_category(self, cat):
+        """Open the next video of a category (IN / OUT / UNCERTAIN buttons)."""
         vids = self.videos_of(cat)
         if not vids:
             self.flash(f"No {cat} videos in this folder")
@@ -146,6 +177,7 @@ class App:
             self.analyze()
 
     def step_in_category(self, step):
+        """Go to the previous or next video inside the current category."""
         cat = self.category(self.path)
         vids = self.videos_of(cat) if cat else self.videos_in_folder()
         cur = os.path.abspath(self.path)
@@ -156,6 +188,7 @@ class App:
             self.analyze()
 
     def switch_video(self, step):
+        """Go to the previous or next video in the folder (N / P keys)."""
         vids = self.videos_in_folder()
         if not vids:
             return
@@ -165,6 +198,11 @@ class App:
             self.analyze()
 
     def analyze(self):
+        """Analyze the whole video once before playing it.
+
+        Every frame goes through processing.analyze_frame(). The results are stored,
+        so playing and seeking later is fast. A loading screen is shown meanwhile.
+        """
         self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
         processing.reset()
         results = []
@@ -188,6 +226,7 @@ class App:
         self.seek(0)
 
     def draw_loading(self, i, fr):
+        """Loading screen with a progress bar while the video is analyzed."""
         img = np.full((H, W, 3), BG, np.uint8)
         text(img, "VOLLEYBALL SHADOW REFEREE", W // 2 - text_w("VOLLEYBALL SHADOW REFEREE", 0.9, 2, FONT) // 2,
              250, 0.9, TEXT, 2, FONT)
@@ -206,6 +245,7 @@ class App:
         cv2.imshow(WIN, img)
 
     def seek(self, i):
+        """Jump to frame i."""
         i = int(np.clip(i, 0, self.n - 1))
         self.cap.set(cv2.CAP_PROP_POS_FRAMES, i)
         ok, fr = self.cap.read()
@@ -213,6 +253,7 @@ class App:
             self.idx, self.frame = i, fr
 
     def step(self):
+        """Show the next frame while playing."""
         ok, fr = self.cap.read()
         if not ok or self.idx + 1 >= self.n:
             self.playing = False
@@ -221,24 +262,29 @@ class App:
         self.frame = fr
 
     def current_decision(self):
+        """The decision that is already known at the current frame (None before the contact)."""
         past = [e for e in self.events if e["frame"] <= self.idx]
         return past[-1] if past else None
 
     def near_event(self, window=6):
+        """The contact event if the current frame is within `window` frames of it."""
         for e in self.events:
             if abs(e["frame"] - self.idx) <= window:
                 return e
         return None
 
     def toggle_play(self):
+        """Play or pause. Starts again from the beginning at the end of the video."""
         if self.idx >= self.n - 1:
             self.seek(0)
         self.playing = not self.playing
 
     def flash(self, msg):
+        """Show a short message on top of the video."""
         self.toast = (msg, time.time())
 
     def build_static(self):
+        """Draw the parts of the window that never change (header and panel backgrounds)."""
         img = np.full((H, W, 3), BG, np.uint8)
         cv2.rectangle(img, (0, 0), (W, 56), PANEL, -1)
         cv2.line(img, (0, 56), (W, 56), BORDER, 1)
@@ -255,6 +301,7 @@ class App:
         return img
 
     def render(self):
+        """Draw the whole window for the current frame."""
         if self.static is None:
             self.static = self.build_static()
         img = self.static.copy()
@@ -274,6 +321,11 @@ class App:
         return img
 
     def draw_video(self, img, res):
+        """Draw the video with the overlays.
+
+        Court lines, ball, trajectory, the contact marker and the
+        "FLOOR CONTACT FRAME" / "NEAR CONTACT" label, plus the play button.
+        """
         fr = self.frame.copy()
         sc = max(fr.shape[1] / 900, 1.0)
         lw = max(1, int(2 * sc))
@@ -353,6 +405,7 @@ class App:
         self.buttons.append((VID_X, VID_Y, VID_W, VID_H, "playpause"))
 
     def draw_timeline(self, img):
+        """Timeline: ball detections (green ticks), contact (colored dot) and the current position."""
         x0, x1 = TL_X + 14, TL_X + TL_W - 14
         y = TL_Y + 28
         span = x1 - x0
@@ -384,6 +437,7 @@ class App:
         self.buttons.append((x0 - 8, TL_Y, span + 16, TL_H, "timeline"))
 
     def draw_thumbs(self, img):
+        """The three small panels: ball mask, shadow mask and ball height chart."""
         mask, shadow = processing.debug_views(self.frame)
         tw = (VID_W - 2 * 12) // 3
         panels = [("HSV MASK  (ball)", cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)),
@@ -406,6 +460,7 @@ class App:
                 self.draw_height_chart(img, ix, iy, iw, ih)
 
     def draw_height_chart(self, img, x, y, w, h):
+        """Ball y position over time. The colored vertical line is the contact frame."""
         img[y:y + h, x:x + w] = (14, 12, 10)
         n = max(self.n - 1, 1)
         for gy in (0.25, 0.5, 0.75):
@@ -431,6 +486,7 @@ class App:
         text(img, "floor", x + w - 34, y + h - 5, 0.33, MUTED)
 
     def draw_sidebar(self, img, res):
+        """Right panel: decision, frame info, pipeline steps, video buttons, overlays and keys."""
         x = SB_X + 18
         y = VID_Y + 28
         w = SB_W - 36
@@ -547,6 +603,7 @@ class App:
             text(img, line, x, y + 20 + i * 18, 0.37, MUTED)
 
     def on_mouse(self, event, mx, my, flags, _):
+        """Mouse clicks: buttons, play/pause, overlay toggles and dragging on the timeline."""
         dragging = event == cv2.EVENT_MOUSEMOVE and flags & cv2.EVENT_FLAG_LBUTTON
         if event != cv2.EVENT_LBUTTONDOWN and not dragging:
             return
@@ -566,6 +623,7 @@ class App:
                 return
 
     def on_key(self, k):
+        """Keyboard shortcuts (see the KEYS section in the sidebar)."""
         if k in (ord("q"), 27):
             self.running = False
         elif k == ord(" "):
@@ -612,6 +670,7 @@ class App:
             self.switch_video(-1)
 
     def run(self):
+        """Analyze the first video, then keep drawing the window and handling input until it is closed."""
         cv2.namedWindow(WIN, cv2.WINDOW_AUTOSIZE)
         self.analyze()
         cv2.setMouseCallback(WIN, self.on_mouse)

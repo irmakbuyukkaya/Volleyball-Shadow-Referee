@@ -1,3 +1,14 @@
+"""Evaluation script.
+
+Runs decision.py on every test video in labels.csv, compares the decisions
+with the correct labels and saves tables and plots to results/.
+It also runs the lighting experiment: the same landing with a darker and
+darker shadow.
+
+Usage:
+    python evaluate.py
+"""
+
 import csv
 import os
 import re
@@ -13,10 +24,16 @@ RESULTS_DIR = "results"
 LOG_DIR = os.path.join(RESULTS_DIR, "logs")
 CLASSES = ["IN", "OUT", "UNCERTAIN"]
 SHADOW_THRESHOLD = 35.0
+# decision.py prints a line like: Contact at frame 100: IN (shadow 0.0%)
 PATTERN = re.compile(r"Contact at frame (\d+): (\w+) \(shadow ([\d.]+)%\)")
 
 
 def run(video, log_path):
+    """Run decision.py on one video without windows and read the line it prints.
+
+    Returns (decision, contact_frame, shadow_percent). The decision is "NONE" if no
+    floor contact was found.
+    """
     out = subprocess.run(
         [sys.executable, "decision.py", video, "--headless", "--log", log_path],
         capture_output=True, text=True
@@ -28,11 +45,17 @@ def run(video, log_path):
 
 
 def read_log(path):
+    """Read the per-frame csv written by decision.py --log."""
     with open(path) as f:
         return list(csv.DictReader(f))
 
 
 def evaluate_dataset():
+    """Evaluate every video in labels.csv.
+
+    Prints a table, the accuracy and the confusion matrix, and saves
+    results.csv, confusion_matrix.png and trajectories.png.
+    """
     with open("labels.csv") as f:
         rows = list(csv.DictReader(f))
 
@@ -81,6 +104,10 @@ def evaluate_dataset():
 
 
 def evaluate_lighting():
+    """Lighting experiment: shadow percentage and decision for each shadow darkness.
+
+    Saves lighting_results.csv and lighting.png.
+    """
     with open("lighting.csv") as f:
         rows = list(csv.DictReader(f))
 
@@ -124,6 +151,7 @@ def evaluate_lighting():
 
 
 def plot_confusion(matrix, labels_pred):
+    """Draw the confusion matrix (rows = true label, columns = prediction)."""
     fig, ax = plt.subplots(figsize=(4.8, 4))
     values = [[matrix[t][p] for p in labels_pred] for t in CLASSES]
     ax.imshow(values, cmap="Blues")
@@ -142,6 +170,10 @@ def plot_confusion(matrix, labels_pred):
 
 
 def plot_trajectories(results):
+    """Plot the ball's y position over time for one video of each class.
+
+    The red dot is the floor-contact frame found by decision.py.
+    """
     chosen = []
     for c in CLASSES:
         for r in results:

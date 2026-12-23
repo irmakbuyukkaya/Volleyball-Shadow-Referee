@@ -1,3 +1,16 @@
+"""Generates the synthetic test videos.
+
+Fixed top-down camera, 960x540 at 60 fps. The blue area above the white line
+is the court and the green area below it is outside. A yellow ball falls,
+touches the floor and bounces. Some videos have a dark player shadow.
+
+Writes the videos to videos/, the correct labels to labels.csv and the
+lighting experiment list to lighting.csv.
+
+Usage:
+    python make_videos.py
+"""
+
 import csv
 import os
 
@@ -10,10 +23,12 @@ OUT_DIR = "videos"
 
 
 def line_y(x):
+    """y coordinate of the (slightly tilted) end line at column x."""
     return 430 + 0.018 * (x - W / 2)
 
 
 def make_floor(seed):
+    """Draw the empty court: blue inside, green outside, a faint floor texture and white lines."""
     rng = np.random.default_rng(seed)
     img = np.zeros((H, W, 3), np.uint8)
     ys = np.arange(H)[:, None]
@@ -29,11 +44,16 @@ def make_floor(seed):
 
 
 def darken(img, mask, factor):
+    """Make img darker where mask is white.
+
+    factor is the brightness that stays: 0.3 keeps 30% of the original brightness.
+    """
     m = (mask.astype(np.float32) / 255.0)[..., None]
     return (img.astype(np.float32) * (1 - m * (1 - factor))).astype(np.uint8)
 
 
 def draw_ball(img, cx, cy, angle):
+    """Draw a yellow volleyball with blue panel lines."""
     cv2.circle(img, (cx, cy), R, (20, 205, 250), -1, cv2.LINE_AA)
     for k in range(3):
         cv2.ellipse(img, (cx, cy), (R - 2, R // 3), angle + k * 120, -60, 60, (150, 70, 20), 2, cv2.LINE_AA)
@@ -41,6 +61,7 @@ def draw_ball(img, cx, cy, angle):
 
 
 def player_shadow(cx, cy, scale=1.0):
+    """Soft mask shaped like a player's shadow (body, head and arm)."""
     m = np.zeros((H, W), np.uint8)
     s = scale
     cv2.ellipse(m, (cx, cy), (int(95 * s), int(55 * s)), -20, 0, 360, 255, -1)
@@ -51,6 +72,13 @@ def player_shadow(cx, cy, scale=1.0):
 
 def render(path, start, land, end, shadow_at=None, shadow_factor=0.36,
            fall_frames=100, total=180, drop_height=260, noise=3, seed=0):
+    """Render one test video.
+
+    The ball's floor position moves from start to land while it falls, then from
+    land to end while it bounces. Its height h is subtracted from the floor
+    position, so a higher ball appears higher in the image. A soft shadow on the
+    floor shows where the ball is above the ground.
+    """
     rng = np.random.default_rng(seed)
     floor = make_floor(seed)
     if shadow_at is not None:
@@ -84,9 +112,12 @@ def render(path, start, land, end, shadow_at=None, shadow_factor=0.36,
 
 
 def at_line(x, offset):
+    """Point at column x, offset pixels below (+) or above (-) the end line."""
     return (x, int(line_y(x) + offset))
 
 
+# Test set: (name, correct label, description, render settings).
+# Offset from the line: negative = inside the court, positive = outside.
 DATASET = [
     ("in_01", "IN", "clearly inside", dict(start=(250, 230), land=at_line(470, -35), end=(640, 330))),
     ("in_02", "IN", "inside, left side", dict(start=(60, 200), land=at_line(220, -50), end=(380, 300))),
@@ -105,10 +136,12 @@ DATASET = [
     ("unc_05", "UNCERTAIN", "on line, fast fall, shadow", dict(start=(700, 200), land=at_line(640, 0), end=(520, 360), shadow_at=(650, 430), fall_frames=60, total=130)),
 ]
 
+# Lighting experiment: how much floor brightness stays inside the shadow
 LIGHTING = [0.85, 0.70, 0.55, 0.45, 0.40, 0.36, 0.30, 0.20]
 
 
 def main():
+    """Generate the labeled test videos and the lighting experiment videos."""
     os.makedirs(OUT_DIR, exist_ok=True)
     os.makedirs(os.path.join(OUT_DIR, "lighting"), exist_ok=True)
 

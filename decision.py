@@ -1,3 +1,14 @@
+"""Main referee program.
+
+Finds the ball and the court line in every frame, detects the frame where the
+ball hits the floor and decides IN, OUT or UNCERTAIN at that frame.
+
+Usage:
+    python decision.py videos/in_01.mp4
+    python decision.py videos/in_01.mp4 --save result.mp4
+    python decision.py videos/in_01.mp4 --headless --log frames.csv
+"""
+
 import argparse
 import csv
 
@@ -12,23 +23,31 @@ parser.add_argument("--headless", action="store_true", help="do not open windows
 parser.add_argument("--log", help="write per-frame ball positions to this csv file")
 args = parser.parse_args()
 
+# HSV range of the yellow ball (OpenCV hue goes from 0 to 179)
 BALL_LOWER = np.array([15, 80, 80])
 BALL_UPPER = np.array([40, 255, 255])
 
+# Pixels darker than V = 70 are counted as shadow
 SHADOW_LOWER = np.array([0, 0, 0])
 SHADOW_UPPER = np.array([180, 255, 70])
 
+# Court lines are searched only below 65% of the frame height.
+# Only long segments that are close to horizontal are kept.
 LINE_ROI_TOP = 0.65
 MIN_LINE_LENGTH = 120
 MAX_LINE_ANGLE = 30
 
+# Tracking: a ball that moves more than this between two frames is rejected
 MAX_JUMP = 100
 TRAIL_LENGTH = 25
 
+# Decision thresholds: extra pixels around the line, and percent of shadow
 UNCERTAINTY_MARGIN = 5
 SHADOW_THRESHOLD = 35.0
 
 
+# A point inside the court (as width and height ratios).
+# It tells which side of the line is IN.
 COURT_POINT = (0.50, 0.72)
 
 video = cv2.VideoCapture(args.video)
@@ -37,8 +56,10 @@ if not video.isOpened():
     print("Video could not be opened!")
     exit()
 
+# Opening removes small noise, closing fills small holes
 kernel = np.ones((5, 5), np.uint8)
 
+# State kept between frames
 points = []
 history = []
 final_decision = None
@@ -48,6 +69,11 @@ frame_index = -1
 
 
 def point_to_segment_distance(px, py, x1, y1, x2, y2):
+    """Shortest distance from point (px, py) to the segment (x1, y1)-(x2, y2).
+
+    The point is projected onto the segment. t is clamped to [0, 1], so the
+    closest point never goes past the ends of the segment.
+    """
     dx = x2 - x1
     dy = y2 - y1
     length_sq = dx * dx + dy * dy
@@ -65,6 +91,11 @@ def point_to_segment_distance(px, py, x1, y1, x2, y2):
 
 
 def line_side(px, py, x1, y1, x2, y2):
+    """Tells which side of the line the point is on.
+
+    This is a cross product: the result is positive on one side, negative on the
+    other side and 0 exactly on the line.
+    """
     return (
         (x2 - x1) * (py - y1)
         - (y2 - y1) * (px - x1)
@@ -72,6 +103,14 @@ def line_side(px, py, x1, y1, x2, y2):
 
 
 def detect_ball(hsv, last_point):
+    """Find the ball in an HSV frame.
+
+    Yellow pixels are masked and cleaned with opening and closing. Contours with a
+    ball-like area and radius become candidates. If we know where the ball was in
+    the previous frame, the closest candidate is taken.
+
+    Returns ((x, y, radius) or None, mask).
+    """
     mask = cv2.inRange(hsv, BALL_LOWER, BALL_UPPER)
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
@@ -96,15 +135,18 @@ def detect_ball(hsv, last_point):
     if not candidates:
         return None, mask
 
+    # No previous position: take the biggest candidate
     if last_point is None:
 
         ball = max(candidates, key=lambda c: c[0])
     else:
 
+        # Otherwise take the candidate closest to the last position
         lx, ly = last_point
         ball = min(candidates, key=lambda c: (c[1] - lx) ** 2 + (c[2] - ly) ** 2)
 
 
+        # A sudden jump is probably a wrong object
         if np.hypot(ball[1] - lx, ball[2] - ly) > MAX_JUMP:
             return None, mask
 
@@ -112,6 +154,13 @@ def detect_ball(hsv, last_point):
 
 
 def detect_court_lines(frame):
+    """Find court line segments with Canny edges and the Hough transform.
+
+    Only the lower part of the frame is searched. Short segments and segments
+    steeper than MAX_LINE_ANGLE are thrown away.
+
+    Returns a list of (x1, y1, x2, y2).
+    """
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     blurred = cv2.GaussianBlur(gray, (5, 5), 0)
     edges = cv2.Canny(blurred, 50, 150)
@@ -138,6 +187,8 @@ def detect_court_lines(frame):
 
     for line in lines:
 
+        # flatten() works for both OpenCV 4 and OpenCV 5 output.
+        # int() prevents overflow in the line_side multiplication.
         x1, y1, x2, y2 = (int(v) for v in np.array(line).flatten()[:4])
 
         dx = x2 - x1
@@ -155,6 +206,10 @@ def detect_court_lines(frame):
 
 
 def shadow_percentage_around(shadow_mask, x, y, radius):
+    """Percentage of shadow pixels in a square box around the ball.
+
+    Returns (percent, box).
+    """
     height, width = shadow_mask.shape[:2]
     roi_size = max(radius * 3, 25)
 
@@ -172,6 +227,17 @@ def shadow_percentage_around(shadow_mask, x, y, radius):
 
 
 def decide(x, y, radius, lines, shadow_pct, width, height):
+    """Decide IN / OUT / UNCERTAIN for one ball position.
+
+    Rules, in this order:
+    1. Too much shadow around the ball -> UNCERTAIN
+    2. The ball touches the nearest line -> IN (the line belongs to the court)
+    3. The ball is only a few pixels away from touching -> UNCERTAIN
+    4. Otherwise IN if the ball is on the same side of the line as COURT_POINT,
+       OUT if it is on the other side.
+
+    Returns (decision, nearest_line).
+    """
     if not lines:
         return None, None
 
@@ -203,6 +269,14 @@ def decide(x, y, radius, lines, shadow_pct, width, height):
 
 
 def find_contact(history):
+    """Find the frame where the ball hits the floor (temporal analysis).
+
+    In image coordinates y grows downwards. While the ball falls its y increases,
+    after the bounce it decreases, so the contact is a local maximum of y.
+    We look at the last 8 detections and check that the middle one has the
+    largest y, and that the ball moved at least 3 px down before it and 3 px up
+    after it.
+    """
     if len(history) < 8:
         return None
 
@@ -226,6 +300,7 @@ COLORS = {
     "UNCERTAIN": (0, 255, 255),
 }
 
+# Main loop: process the video frame by frame
 while True:
     success, frame = video.read()
 
@@ -238,17 +313,20 @@ while True:
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
 
 
+    # 1) Shadow mask of the whole frame
     shadow_mask = cv2.inRange(hsv, SHADOW_LOWER, SHADOW_UPPER)
     shadow_mask = cv2.morphologyEx(shadow_mask, cv2.MORPH_OPEN, kernel)
     shadow_mask = cv2.morphologyEx(shadow_mask, cv2.MORPH_CLOSE, kernel)
 
 
+    # 2) Court lines
     detected_lines = detect_court_lines(frame)
 
     for (x1, y1, x2, y2) in detected_lines:
         cv2.line(frame, (x1, y1), (x2, y2), (255, 255, 0), 2)
 
 
+    # 3) Ball
     last_point = points[-1] if points else None
     ball, mask = detect_ball(hsv, last_point)
 
@@ -262,6 +340,7 @@ while True:
         cv2.circle(frame, (x, y), radius, (0, 255, 0), 3)
         cv2.circle(frame, (x, y), 4, (0, 0, 255), -1)
 
+        # 4) Shadow around the ball and the decision for this frame
         shadow_pct, box = shadow_percentage_around(shadow_mask, x, y, radius)
         cv2.rectangle(frame, box[:2], box[2:], (255, 255, 255), 1)
 
@@ -278,6 +357,7 @@ while True:
         })
 
 
+        # 5) The first floor contact gives the final decision
         if final_decision is None:
             contact = find_contact(history)
 
@@ -293,6 +373,7 @@ while True:
         cv2.line(frame, points[i - 1], points[i], (255, 0, 0), 2)
 
 
+    # Draw the result on the frame
     if final_decision is None:
         cv2.putText(frame, "TRACKING...", (30, 50),
                     cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
@@ -320,6 +401,7 @@ while True:
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
 
 
+    # Save and/or show the frame
     if args.save:
         if writer is None:
             fps = video.get(cv2.CAP_PROP_FPS) or 30
@@ -339,6 +421,7 @@ while True:
         if cv2.waitKey(30) & 0xFF == ord("q"):
             break
 
+# Optional: write the ball position of every frame to a csv file (used by evaluate.py)
 if args.log:
     with open(args.log, "w", newline="") as f:
         w = csv.writer(f)

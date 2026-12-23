@@ -1,5 +1,12 @@
 # CENG 376 term project -- Nilsu Aygül & Irmak Büyükkaya
 
+"""Bridge between ui.py and decision.py.
+
+ui.py calls analyze_frame() for every frame. The detection and decision
+functions themselves come from decision.py, so the interface and the
+command-line program always use the same algorithm.
+"""
+
 import ast
 import os
 
@@ -10,6 +17,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DECISION_FILE = os.path.join(HERE, "decision.py")
 
 def _load_decision_module(path):
+    """Load the functions and settings of decision.py without running its video loop.
+
+    decision.py is a script, so a normal import would start processing a video.
+    Instead we parse it and keep only the imports, the functions and the
+    UPPERCASE settings (plus kernel), and run only that part.
+    """
     with open(path, encoding="utf-8") as f:
         tree = ast.parse(f.read(), filename=path)
 
@@ -41,17 +54,24 @@ TRAIL_LENGTH = D.get("TRAIL_LENGTH", 25)
 _state = {}
 
 def reset():
+    """Clear the tracking state before a new video is analyzed."""
     _state.clear()
     _state.update(frame_index=-1, points=[], history=[], contact=None)
 
 reset()
 
 def _shadow_mask(hsv):
+    """Shadow mask of a frame, built the same way as in decision.py."""
     m = cv2.inRange(hsv, D["SHADOW_LOWER"], D["SHADOW_UPPER"])
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, D["kernel"])
     return cv2.morphologyEx(m, cv2.MORPH_CLOSE, D["kernel"])
 
 def analyze_frame(frame):
+    """Analyze one frame with the decision.py functions and update the tracking state.
+
+    Returns a dict with the ball, the lines, the shadow percentage and the
+    decision for this frame.
+    """
     s = _state
     s["frame_index"] += 1
     height, width = frame.shape[:2]
@@ -87,11 +107,17 @@ def analyze_frame(frame):
     return out
 
 def debug_views(frame):
+    """Ball mask and shadow mask of a frame, for the small panels in the UI."""
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
     _, ball_mask = D["detect_ball"](hsv, None)
     return ball_mask, _shadow_mask(hsv)
 
 def find_events(results, fps):
+    """Return the floor-contact event as a list (empty if no contact was found).
+
+    The event holds the frame, the decision, the shadow percentage, the line used
+    and the ball position.
+    """
     c = _state["contact"]
     if c is None:
         return []

@@ -1,3 +1,9 @@
+"""Development step: court line detection on its own.
+
+Canny edges in the lower part of the frame, then the probabilistic Hough
+transform. Only long and nearly horizontal lines are drawn.
+"""
+
 import cv2
 import numpy as np
 
@@ -13,12 +19,14 @@ while True:
     if not success:
         break
 
+    # Edges: grayscale -> blur (less noise) -> Canny
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
     edges = cv2.Canny(blur, 60, 160)
 
     height, width = edges.shape
 
+    # Region of interest: only the lower part of the frame, where the court line is
     mask = np.zeros_like(edges)
 
     polygon = np.array([
@@ -34,6 +42,7 @@ while True:
 
     roi_edges = cv2.bitwise_and(edges, mask)
 
+    # Hough transform turns edge pixels into line segments
     lines = cv2.HoughLinesP(
         roi_edges,
         1,
@@ -64,6 +73,7 @@ while True:
 
             angle = abs(np.degrees(np.arctan2(dy, dx)))
 
+            # Keep long segments that are close to horizontal
             if length > 120 and angle < 25:
                 cv2.line(
                     result,

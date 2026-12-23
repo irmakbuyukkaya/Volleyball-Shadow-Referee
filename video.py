@@ -1,3 +1,9 @@
+"""Development step: ball detection and tracking on its own.
+
+HSV color mask for the yellow ball, morphological cleaning, contour filtering
+and nearest-neighbour tracking. The blue line is the ball's trajectory.
+"""
+
 import cv2
 import numpy as np
 
@@ -18,11 +24,13 @@ while True:
 
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
 
+    # Yellow range in HSV
     lower_color = np.array([15, 80, 80])
     upper_color = np.array([40, 255, 255])
 
     mask = cv2.inRange(hsv, lower_color, upper_color)
 
+    # Opening removes small noise, closing fills small holes in the ball
     kernel = np.ones((5, 5), np.uint8)
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
@@ -33,6 +41,7 @@ while True:
         cv2.CHAIN_APPROX_SIMPLE
     )
 
+    # Keep contours that have a ball-like size
     candidates = []
 
     for contour in contours:
@@ -49,6 +58,7 @@ while True:
     ball_radius = None
 
     if candidates:
+        # First detection: the biggest candidate. Later: the one closest to the last position.
         if previous_center is None:
             ball_center, ball_radius = max(
                 candidates,
@@ -70,6 +80,7 @@ while True:
                 + (ball_center[1] - previous_center[1]) ** 2
             )
 
+        # Ignore sudden jumps (probably a wrong object)
         if previous_center is None or distance < 100:
             points.append(ball_center)
             previous_center = ball_center
@@ -82,6 +93,7 @@ while True:
                 2
             )
 
+    # Draw the trajectory
     for i in range(1, len(points)):
         cv2.line(
             frame,
